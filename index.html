@@ -1,0 +1,647 @@
+
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>qrcode活動條碼顯示器</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jsbarcode/3.11.5/JsBarcode.all.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: rgba(255, 255, 255, 0.95);
+            border-radius: 20px;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.1);
+            overflow: hidden;
+            backdrop-filter: blur(10px);
+        }
+
+        .header {
+            background: linear-gradient(135deg, #00C851 0%, #007E33 100%);
+            color: white;
+            padding: 30px;
+            text-align: center;
+            position: relative;
+        }
+
+        .header::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs><pattern id="grid" width="10" height="10" patternUnits="userSpaceOnUse"><path d="M 10 0 L 0 0 0 10" fill="none" stroke="rgba(255,255,255,0.1)" stroke-width="0.5"/></pattern></defs><rect width="100" height="100" fill="url(%23grid)"/></svg>');
+            opacity: 0.3;
+        }
+
+        .header h1 {
+            font-size: 2.5em;
+            margin-bottom: 10px;
+            position: relative;
+            z-index: 1;
+        }
+
+        .header p {
+            font-size: 1.2em;
+            opacity: 0.9;
+            position: relative;
+            z-index: 1;
+        }
+
+        .file-upload {
+            padding: 30px;
+            text-align: center;
+            border-bottom: 2px solid #f0f0f0;
+        }
+
+        .upload-area {
+            border: 3px dashed #ccc;
+            border-radius: 15px;
+            padding: 40px;
+            margin-bottom: 20px;
+            transition: all 0.3s ease;
+            cursor: pointer;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .upload-area:hover {
+            border-color: #00C851;
+            background: rgba(0, 200, 81, 0.05);
+            transform: translateY(-2px);
+        }
+
+        .upload-area::before {
+            content: '📁';
+            font-size: 3em;
+            display: block;
+            margin-bottom: 15px;
+        }
+
+        .upload-btn {
+            background: linear-gradient(135deg, #00C851 0%, #007E33 100%);
+            color: white;
+            border: none;
+            padding: 15px 30px;
+            border-radius: 25px;
+            font-size: 1.1em;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            box-shadow: 0 5px 15px rgba(0, 200, 81, 0.3);
+        }
+
+        .upload-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 25px rgba(0, 200, 81, 0.4);
+        }
+
+        .content {
+            padding: 30px;
+        }
+
+        .activity-card {
+            background: white;
+            border-radius: 15px;
+            padding: 25px;
+            margin-bottom: 20px;
+            box-shadow: 0 5px 20px rgba(0, 0, 0, 0.1);
+            border: 2px solid transparent;
+            transition: all 0.3s ease;
+            cursor: pointer;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .activity-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: -100%;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(90deg, transparent, rgba(0, 200, 81, 0.1), transparent);
+            transition: left 0.6s ease;
+        }
+
+        .activity-card:hover::before {
+            left: 100%;
+        }
+
+        .activity-card:hover {
+            border-color: #00C851;
+            transform: translateY(-5px);
+            box-shadow: 0 15px 30px rgba(0, 0, 0, 0.15);
+        }
+
+        .activity-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 15px;
+        }
+
+        .activity-title {
+            font-size: 1.5em;
+            font-weight: 600;
+            color: #333;
+            flex-grow: 1;
+        }
+
+        .barcode-count {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 8px 16px;
+            border-radius: 20px;
+            font-size: 0.9em;
+            margin-right: 15px;
+        }
+
+        .download-btn {
+            background: linear-gradient(135deg, #ff6b6b 0%, #ee5a52 100%);
+            color: white;
+            border: none;
+            padding: 12px 20px;
+            border-radius: 20px;
+            cursor: pointer;
+            font-size: 0.9em;
+            transition: all 0.3s ease;
+            box-shadow: 0 3px 10px rgba(255, 107, 107, 0.3);
+        }
+
+        .download-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(255, 107, 107, 0.4);
+        }
+
+        .barcodes-container {
+            display: none;
+            margin-top: 20px;
+            padding-top: 20px;
+            border-top: 2px solid #f0f0f0;
+        }
+
+        .barcodes-container.show {
+            display: block;
+            animation: slideDown 0.3s ease;
+        }
+
+        @keyframes slideDown {
+            from {
+                opacity: 0;
+                transform: translateY(-20px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .barcode-item {
+            background: #f8f9fa;
+            border-radius: 10px;
+            padding: 20px;
+            margin-bottom: 15px;
+            text-align: center;
+            transition: all 0.3s ease;
+            position: relative;
+            cursor: pointer;
+        }
+
+        .barcode-item:hover {
+            background: #e9ecef;
+            transform: scale(1.02);
+        }
+
+        .barcode-item.used {
+            background: #d6d8db;
+            opacity: 0.6;
+        }
+
+        .barcode-item.used:hover {
+            background: #c6c8ca;
+        }
+
+        .barcode-item.used::after {
+            content: '✓ 已使用';
+            position: absolute;
+            top: 10px;
+            right: 15px;
+            background: #6c757d;
+            color: white;
+            padding: 4px 8px;
+            border-radius: 12px;
+            font-size: 0.8em;
+        }
+
+        .barcode-number {
+            position: absolute;
+            top: 10px;
+            left: 15px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 4px 8px;
+            border-radius: 12px;
+            font-size: 0.8em;
+            font-weight: bold;
+        }
+
+        .barcode-text {
+            font-family: 'Courier New', monospace;
+            font-size: 1.1em;
+            margin-bottom: 10px;
+            color: #495057;
+            font-weight: 600;
+        }
+
+        .text-input-section {
+            background: #f8f9fa;
+            border-radius: 15px;
+            padding: 25px;
+            margin-top: 20px;
+        }
+
+        .barcode-svg {
+            margin: 10px 0;
+        }
+
+        .loading {
+            text-align: center;
+            padding: 40px;
+            color: #666;
+        }
+
+        .loading::before {
+            content: '⏳';
+            font-size: 2em;
+            display: block;
+            margin-bottom: 15px;
+            animation: spin 2s linear infinite;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .empty-state {
+            text-align: center;
+            padding: 60px;
+            color: #666;
+        }
+
+        .empty-state::before {
+            content: '📋';
+            font-size: 4em;
+            display: block;
+            margin-bottom: 20px;
+            opacity: 0.5;
+        }
+
+        .back-btn {
+            background: linear-gradient(135deg, #6c757d 0%, #495057 100%);
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 15px;
+            cursor: pointer;
+            margin-bottom: 20px;
+            font-size: 0.9em;
+            transition: all 0.3s ease;
+        }
+
+        .back-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(108, 117, 125, 0.3);
+        }
+
+        @media (max-width: 768px) {
+            .activity-header {
+                flex-direction: column;
+                align-items: flex-start;
+            }
+            
+            .barcode-count {
+                margin: 10px 0;
+            }
+            
+            .download-btn {
+                align-self: flex-start;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🍹 qrcode活動條碼顯示器</h1>
+            <p>上傳 output.txt 檔案來查看條碼資訊</p>
+        </div>
+
+        <div class="file-upload">
+            <div class="upload-area" onclick="document.getElementById('fileInput').click()">
+                <p>點擊上傳或拖拽 output.txt 檔案到此處</p>
+                <input type="file" id="fileInput" accept=".txt" style="display: none;">
+            </div>
+            <button class="upload-btn" onclick="document.getElementById('fileInput').click()">
+                選擇檔案
+            </button>
+            
+            <div style="margin: 30px 0; text-align: center; color: #666;">
+                <span>或</span>
+            </div>
+            
+            <div class="text-input-section">
+                <h3 style="margin-bottom: 15px; color: #333;">直接貼上文字內容</h3>
+                <textarea id="textInput" placeholder="請貼上您的條碼資料...&#10;&#10;格式範例：&#10;LINE飲料活動2件89折&#10;26221021&#10;LINE飲料活動2件79折&#10;7884483925055220068&#10;7227002056169339316" rows="8" style="width: 100%; padding: 15px; border: 2px solid #ddd; border-radius: 10px; font-family: monospace; font-size: 14px; resize: vertical; min-height: 150px;"></textarea>
+                <button class="upload-btn" onclick="handleTextInput()" style="margin-top: 15px;">
+                    確認處理
+                </button>
+            </div>
+        </div>
+
+        <div class="content" id="content">
+            <div class="empty-state">
+                <p>請先上傳 output.txt 檔案</p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let activitiesData = [];
+        let currentView = 'home';
+        let usedBarcodes = new Set(); // 儲存已使用的條碼
+
+        const fileInput = document.getElementById('fileInput');
+        const textInput = document.getElementById('textInput');
+        const content = document.getElementById('content');
+        const uploadArea = document.querySelector('.upload-area');
+
+        // 文件拖拽處理
+        uploadArea.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            uploadArea.style.borderColor = '#00C851';
+            uploadArea.style.background = 'rgba(0, 200, 81, 0.05)';
+        });
+
+        uploadArea.addEventListener('dragleave', (e) => {
+            e.preventDefault();
+            uploadArea.style.borderColor = '#ccc';
+            uploadArea.style.background = 'transparent';
+        });
+
+        uploadArea.addEventListener('drop', (e) => {
+            e.preventDefault();
+            uploadArea.style.borderColor = '#ccc';
+            uploadArea.style.background = 'transparent';
+            
+            const files = e.dataTransfer.files;
+            if (files.length > 0) {
+                handleFile(files[0]);
+            }
+        });
+
+        fileInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (file) {
+                handleFile(file);
+            }
+        });
+
+        function handleFile(file) {
+            if (!file.name.endsWith('.txt')) {
+                alert('請選擇 .txt 檔案');
+                return;
+            }
+
+            content.innerHTML = '<div class="loading">正在處理檔案...</div>';
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const text = e.target.result;
+                parseData(text);
+            };
+            reader.readAsText(file);
+        }
+
+        function handleTextInput() {
+            const text = textInput.value.trim();
+            if (!text) {
+                alert('請先輸入條碼資料');
+                return;
+            }
+
+            content.innerHTML = '<div class="loading">正在處理資料...</div>';
+            parseData(text);
+        }
+
+        function parseData(text) {
+            const lines = text.split('\n').filter(line => line.trim());
+            activitiesData = [];
+            
+            let currentActivity = null;
+            
+            lines.forEach(line => {
+                line = line.trim();
+                if (line.includes('LINE') && line.includes('活動')) {
+                    // 這是標題行
+                    if (currentActivity) {
+                        activitiesData.push(currentActivity);
+                    }
+                    currentActivity = {
+                        title: line,
+                        barcodes: []
+                    };
+                } else if (line && currentActivity) {
+                    // 這是條碼行
+                    currentActivity.barcodes.push(line);
+                }
+            });
+            
+            if (currentActivity) {
+                activitiesData.push(currentActivity);
+            }
+
+            renderHome();
+        }
+
+        function renderHome() {
+            currentView = 'home';
+            let html = '';
+            
+            if (activitiesData.length === 0) {
+                html = '<div class="empty-state"><p>沒有找到有效的活動資料</p></div>';
+            } else {
+                activitiesData.forEach((activity, index) => {
+                    const usedCount = activity.barcodes.filter(barcode => usedBarcodes.has(barcode)).length;
+                    const totalCount = activity.barcodes.length;
+                    
+                    html += `
+                        <div class="activity-card" onclick="showActivity(${index})">
+                            <div class="activity-header">
+                                <div class="activity-title">${activity.title}</div>
+                                <div class="barcode-count">${totalCount} 個條碼 (已用: ${usedCount})</div>
+                                <button class="download-btn" onclick="downloadActivity(${index}, event)">
+                                    下載全部
+                                </button>
+                            </div>
+                        </div>
+                    `;
+                });
+            }
+            
+            content.innerHTML = html;
+        }
+
+        function showActivity(index) {
+            currentView = 'activity';
+            const activity = activitiesData[index];
+            
+            let html = `
+                <button class="back-btn" onclick="renderHome()">← 返回首頁</button>
+                <div class="activity-card">
+                    <div class="activity-header">
+                        <div class="activity-title">${activity.title}</div>
+                        <div class="barcode-count">${activity.barcodes.length} 個條碼</div>
+                        <button class="download-btn" onclick="downloadActivity(${index}, event)">
+                            下載全部
+                        </button>
+                    </div>
+                    <div class="barcodes-container show">
+            `;
+            
+            activity.barcodes.forEach((barcode, i) => {
+                const isUsed = usedBarcodes.has(barcode);
+                html += `
+                    <div class="barcode-item ${isUsed ? 'used' : ''}" onclick="toggleBarcodeUsed('${barcode}')">
+                        <div class="barcode-number">第 ${i + 1} 張</div>
+                        <div class="barcode-text">${barcode}</div>
+                        <svg class="barcode-svg" id="barcode-${barcode}"></svg>
+                    </div>
+                `;
+            });
+            
+            html += `
+                    </div>
+                </div>
+            `;
+            
+            content.innerHTML = html;
+            
+            // 生成條碼
+            activity.barcodes.forEach(barcode => {
+                try {
+                    JsBarcode(`#barcode-${barcode}`, barcode, {
+                        format: "CODE128",
+                        width: 2,
+                        height: 80,
+                        displayValue: true,
+                        fontSize: 16,
+                        margin: 10
+                    });
+                } catch (e) {
+                    console.error('條碼生成失敗:', barcode, e);
+                }
+            });
+        }
+
+        function toggleBarcodeUsed(barcode) {
+            if (usedBarcodes.has(barcode)) {
+                usedBarcodes.delete(barcode);
+            } else {
+                usedBarcodes.add(barcode);
+            }
+            
+            // 重新渲染當前活動
+            const currentActivityIndex = activitiesData.findIndex(activity => 
+                activity.barcodes.includes(barcode)
+            );
+            if (currentActivityIndex !== -1) {
+                showActivity(currentActivityIndex);
+            }
+        }
+
+        function downloadActivity(index, event) {
+            event.stopPropagation();
+            
+            const activity = activitiesData[index];
+            const zip = new Promise((resolve) => {
+                // 這裡我們直接下載每個條碼圖片
+                activity.barcodes.forEach((barcode, i) => {
+                    setTimeout(() => {
+                        downloadBarcodeImage(activity.title, barcode, i + 1);
+                    }, i * 500); // 間隔下載避免瀏覽器限制
+                });
+            });
+        }
+
+        function downloadBarcodeImage(title, barcode, number) {
+            // 創建臨時 canvas
+            const canvas = document.createElement('canvas');
+            const ctx = canvas.getContext('2d');
+            
+            // 設定 canvas 大小
+            canvas.width = 400;
+            canvas.height = 220;
+            
+            // 背景色
+            ctx.fillStyle = 'white';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            // 標題
+            ctx.fillStyle = 'black';
+            ctx.font = '16px Arial';
+            ctx.textAlign = 'center';
+            ctx.fillText(title, canvas.width / 2, 30);
+            
+            // 條碼編號
+            ctx.fillStyle = '#666';
+            ctx.font = '12px Arial';
+            ctx.fillText(`第 ${number} 張`, canvas.width / 2, 50);
+            
+            // 生成條碼到臨時 SVG
+            const tempSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            
+            JsBarcode(tempSvg, barcode, {
+                format: "CODE128",
+                width: 2,
+                height: 80,
+                displayValue: true,
+                fontSize: 14,
+                margin: 10
+            });
+            
+            // 將 SVG 轉換為圖片
+            const svgData = new XMLSerializer().serializeToString(tempSvg);
+            const img = new Image();
+            
+            img.onload = function() {
+                // 在 canvas 上繪製條碼
+                ctx.drawImage(img, (canvas.width - img.width) / 2, 70);
+                
+                // 下載圖片
+                const link = document.createElement('a');
+                link.download = `${title}_第${number}張_${barcode}.png`;
+                link.href = canvas.toDataURL();
+                link.click();
+            };
+            
+            img.src = 'data:image/svg+xml;base64,' + btoa(svgData);
+        }
+    </script>
+</body>
+</html>
