@@ -391,7 +391,7 @@
             
             <div class="text-input-section">
                 <h3 style="margin-bottom: 15px; color: #333;">直接貼上文字內容</h3>
-                <textarea id="textInput" placeholder="每個商品名稱需包含中文，下面每行一個條碼&#10;&#10;商品卡500元&#10;ABC123456789&#10;0012345678&#10;&#10;飲料兌換券&#10;DEF987654321" rows="8" style="width: 100%; padding: 15px; border: 2px solid #ddd; border-radius: 10px; font-family: monospace; font-size: 14px; resize: vertical; min-height: 150px;"></textarea>
+                <textarea id="textInput" placeholder="每個商品一張圖片，標題只顯示一次；商品名稱需含中文，下面每行一個條碼&#10;&#10;商品卡500元&#10;ABC123456789&#10;0012345678&#10;&#10;飲料兌換券&#10;DEF987654321" rows="8" style="width: 100%; padding: 15px; border: 2px solid #ddd; border-radius: 10px; font-family: monospace; font-size: 14px; resize: vertical; min-height: 150px;"></textarea>
                 <button class="upload-btn" onclick="handleTextInput()" style="margin-top: 15px;">
                     確認處理
                 </button>
@@ -412,22 +412,24 @@
         const uploadArea = document.querySelector('.upload-area');
 
         function parseBarcodeEntries(text) {
-  let title = "";
-  const entries = [];
-  const errors = [];
-  text.split(/\r\n|\n|\r/).forEach((raw, index) => {
-    const line = raw.trim();
-    if (!line) return;
-    if (/\p{Script=Han}/u.test(line)) {
-      title = line;
-    } else if (/^[\x20-\x7E]+$/.test(line)) {
-      entries.push({title, barcode: line});
-    } else {
-      errors.push(index + 1);
-    }
-  });
-  return {entries, errors};
-}
+            const entries = [];
+            const errors = [];
+            let currentEntry = null;
+            text.split(/\r\n|\n|\r/).forEach((raw, index) => {
+                const line = raw.trim();
+                if (!line) return;
+                if (/\p{Script=Han}/u.test(line)) {
+                    currentEntry = {title: line, barcodes: []};
+                } else if (/^[\x20-\x7E]+$/.test(line)) {
+                    if (!currentEntry) currentEntry = {title: '', barcodes: []};
+                    if (!currentEntry.barcodes.length) entries.push(currentEntry);
+                    currentEntry.barcodes.push(line);
+                } else {
+                    errors.push(index + 1);
+                }
+            });
+            return {entries, errors};
+        }
 
         function handleTextInput() {
             processData(textInput.value);
@@ -476,25 +478,28 @@
         }
 
         function makeBarcodeImage(entry) {
-            const barcodeCanvas = document.createElement('canvas');
-            JsBarcode(barcodeCanvas, entry.barcode, {
-                format: 'CODE128',
-                width: 3,
-                height: 105,
-                displayValue: true,
-                fontSize: 19,
-                textMargin: 6,
-                margin: 24,
-                background: '#ffffff',
-                lineColor: '#000000'
+            const barcodeCanvases = entry.barcodes.map(barcode => {
+                const barcodeCanvas = document.createElement('canvas');
+                JsBarcode(barcodeCanvas, barcode, {
+                    format: 'CODE128',
+                    width: 3,
+                    height: 105,
+                    displayValue: true,
+                    fontSize: 19,
+                    textMargin: 6,
+                    margin: 24,
+                    background: '#ffffff',
+                    lineColor: '#000000'
+                });
+                return barcodeCanvas;
             });
 
-            // Title and human-readable barcode number are part of the image.
-            // The barcode itself is never cropped or rescaled during export.
+            // One product image contains its title once and every barcode below it.
+            // Copy each barcode at its original size to preserve bars and quiet zones.
             const canvas = document.createElement('canvas');
             const titleHeight = entry.title ? 40 : 0;
-            canvas.width = Math.max(360, barcodeCanvas.width);
-            canvas.height = barcodeCanvas.height + titleHeight;
+            canvas.width = barcodeCanvases.reduce((width, item) => Math.max(width, item.width), 360);
+            canvas.height = barcodeCanvases.reduce((height, item) => height + item.height, titleHeight);
             const ctx = canvas.getContext('2d');
             ctx.fillStyle = '#ffffff';
             ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -505,10 +510,14 @@
                 ctx.textBaseline = 'middle';
                 ctx.fillText(entry.title, canvas.width / 2, titleHeight / 2, canvas.width - 32);
             }
-            ctx.drawImage(barcodeCanvas, Math.floor((canvas.width - barcodeCanvas.width) / 2), titleHeight);
+            let offsetY = titleHeight;
+            for (const barcodeCanvas of barcodeCanvases) {
+                ctx.drawImage(barcodeCanvas, Math.floor((canvas.width - barcodeCanvas.width) / 2), offsetY);
+                offsetY += barcodeCanvas.height;
+            }
             const img = document.createElement('img');
             img.src = canvas.toDataURL('image/png');
-            img.alt = (entry.title ? entry.title + '：' : '') + entry.barcode;
+            img.alt = (entry.title ? entry.title + '：' : '') + entry.barcodes.join('、');
             img.width = canvas.width;
             img.height = canvas.height;
             return img;
