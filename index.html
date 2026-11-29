@@ -343,13 +343,37 @@
                 align-self: flex-start;
             }
         }
+    
+        /* Dedicated image-only result page. */
+        body.result-page {
+            background: #ffffff;
+            padding: 0;
+        }
+        body.result-page .container { display: none; }
+        #barcodeResults {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 16px;
+            padding: 12px;
+        }
+        #barcodeResults img {
+            display: block;
+            max-width: 100%;
+            height: auto;
+            flex-shrink: 0;
+        }
+        @media print {
+            #barcodeResults img { break-inside: avoid; }
+        }
+
     </style>
 </head>
 <body>
     <div class="container">
         <div class="header">
             <h1>🍹 qrcode活動條碼顯示器</h1>
-            <p>上傳 output.txt 檔案來查看條碼資訊</p>
+            <p>上傳 TXT 或直接貼上條碼，產生條碼圖片</p>
         </div>
 
         <div class="file-upload">
@@ -367,7 +391,7 @@
             
             <div class="text-input-section">
                 <h3 style="margin-bottom: 15px; color: #333;">直接貼上文字內容</h3>
-                <textarea id="textInput" placeholder="請貼上您的條碼資料...&#10;&#10;格式範例：&#10;LINE飲料活動2件89折&#10;26221021&#10;LINE飲料活動2件79折&#10;7884483925055220068&#10;7227002056169339316" rows="8" style="width: 100%; padding: 15px; border: 2px solid #ddd; border-radius: 10px; font-family: monospace; font-size: 14px; resize: vertical; min-height: 150px;"></textarea>
+                <textarea id="textInput" placeholder="每個商品名稱需包含中文，下面每行一個條碼&#10;&#10;商品卡500元&#10;ABC123456789&#10;0012345678&#10;&#10;飲料兌換券&#10;DEF987654321" rows="8" style="width: 100%; padding: 15px; border: 2px solid #ddd; border-radius: 10px; font-family: monospace; font-size: 14px; resize: vertical; min-height: 150px;"></textarea>
                 <button class="upload-btn" onclick="handleTextInput()" style="margin-top: 15px;">
                     確認處理
                 </button>
@@ -376,271 +400,173 @@
 
         <div class="content" id="content">
             <div class="empty-state">
-                <p>請先上傳 output.txt 檔案</p>
+                <p>請上傳 TXT 檔案或直接貼上文字</p>
             </div>
         </div>
     </div>
 
     <script>
-        let activitiesData = [];
-        let currentView = 'home';
-        let usedBarcodes = new Set(); // 儲存已使用的條碼
-
+        const STORAGE_KEY = 'qrcode-barcode-input-v2';
         const fileInput = document.getElementById('fileInput');
         const textInput = document.getElementById('textInput');
-        const content = document.getElementById('content');
         const uploadArea = document.querySelector('.upload-area');
 
-        // 文件拖拽處理
-        uploadArea.addEventListener('dragover', (e) => {
-            e.preventDefault();
-            uploadArea.style.borderColor = '#00C851';
-            uploadArea.style.background = 'rgba(0, 200, 81, 0.05)';
-        });
+        function parseBarcodeEntries(text) {
+  let title = "";
+  const entries = [];
+  const errors = [];
+  text.split(/\r\n|\n|\r/).forEach((raw, index) => {
+    const line = raw.trim();
+    if (!line) return;
+    if (/\p{Script=Han}/u.test(line)) {
+      title = line;
+    } else if (/^[\x20-\x7E]+$/.test(line)) {
+      entries.push({title, barcode: line});
+    } else {
+      errors.push(index + 1);
+    }
+  });
+  return {entries, errors};
+}
 
-        uploadArea.addEventListener('dragleave', (e) => {
-            e.preventDefault();
-            uploadArea.style.borderColor = '#ccc';
-            uploadArea.style.background = 'transparent';
-        });
+        function handleTextInput() {
+            processData(textInput.value);
+        }
 
-        uploadArea.addEventListener('drop', (e) => {
-            e.preventDefault();
-            uploadArea.style.borderColor = '#ccc';
-            uploadArea.style.background = 'transparent';
-            
-            const files = e.dataTransfer.files;
-            if (files.length > 0) {
-                handleFile(files[0]);
+        function processData(text) {
+            const {entries, errors} = parseBarcodeEntries(text);
+            if (errors.length) {
+                alert('第 ' + errors.join('、') + ' 行含有 CODE128 不支援的字元，請修正後再處理。');
+                return;
             }
-        });
-
-        fileInput.addEventListener('change', (e) => {
-            const file = e.target.files[0];
-            if (file) {
-                handleFile(file);
+            if (!entries.length) {
+                alert('沒有找到有效條碼。請輸入商品名稱（含中文），每行一個條碼。');
+                return;
             }
-        });
+            if (typeof JsBarcode !== 'function') {
+                alert('條碼元件尚未載入，請重新整理後再試。');
+                return;
+            }
+            try {
+                // Keep voucher data in the current browser tab, not in the URL.
+                sessionStorage.setItem(STORAGE_KEY, text);
+            } catch (error) {
+                alert('無法在此瀏覽器暫存資料，請檢查瀏覽器設定或縮短輸入內容。');
+                return;
+            }
+            const url = new URL(location.href);
+            url.search = '';
+            url.hash = '';
+            url.searchParams.set('view', 'barcodes');
+            location.assign(url.href);
+        }
 
         function handleFile(file) {
-            if (!file.name.endsWith('.txt')) {
+            if (!/\.txt$/i.test(file.name)) {
                 alert('請選擇 .txt 檔案');
                 return;
             }
-
-            content.innerHTML = '<div class="loading">正在處理檔案...</div>';
-
             const reader = new FileReader();
-            reader.onload = function(e) {
-                const text = e.target.result;
-                parseData(text);
+            reader.onload = () => {
+                textInput.value = String(reader.result || '');
+                processData(textInput.value);
             };
-            reader.readAsText(file);
+            reader.onerror = () => alert('讀取檔案失敗，請重新選擇檔案。');
+            reader.readAsText(file, 'UTF-8');
         }
 
-        function handleTextInput() {
-            const text = textInput.value.trim();
-            if (!text) {
-                alert('請先輸入條碼資料');
+        function makeBarcodeImage(entry) {
+            const barcodeCanvas = document.createElement('canvas');
+            JsBarcode(barcodeCanvas, entry.barcode, {
+                format: 'CODE128',
+                width: 3,
+                height: 105,
+                displayValue: true,
+                fontSize: 19,
+                textMargin: 6,
+                margin: 24,
+                background: '#ffffff',
+                lineColor: '#000000'
+            });
+
+            // Title and human-readable barcode number are part of the image.
+            // The barcode itself is never cropped or rescaled during export.
+            const canvas = document.createElement('canvas');
+            const titleHeight = entry.title ? 40 : 0;
+            canvas.width = Math.max(360, barcodeCanvas.width);
+            canvas.height = barcodeCanvas.height + titleHeight;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            if (entry.title) {
+                ctx.fillStyle = '#000000';
+                ctx.font = 'bold 23px "Microsoft JhengHei", "PingFang TC", sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(entry.title, canvas.width / 2, titleHeight / 2, canvas.width - 32);
+            }
+            ctx.drawImage(barcodeCanvas, Math.floor((canvas.width - barcodeCanvas.width) / 2), titleHeight);
+            const img = document.createElement('img');
+            img.src = canvas.toDataURL('image/png');
+            img.alt = (entry.title ? entry.title + '：' : '') + entry.barcode;
+            img.width = canvas.width;
+            img.height = canvas.height;
+            return img;
+        }
+
+        function showResults() {
+            let stored = '';
+            try { stored = sessionStorage.getItem(STORAGE_KEY) || ''; } catch (error) {}
+            const {entries, errors} = parseBarcodeEntries(stored);
+            if (!entries.length || errors.length) {
+                const url = new URL(location.href);
+                url.searchParams.delete('view');
+                location.replace(url.href);
                 return;
             }
-
-            content.innerHTML = '<div class="loading">正在處理資料...</div>';
-            parseData(text);
-        }
-
-        function parseData(text) {
-            const lines = text.split('\n').filter(line => line.trim());
-            activitiesData = [];
-            
-            let currentActivity = null;
-            
-            lines.forEach(line => {
-                line = line.trim();
-                if (line.includes('LINE') && line.includes('活動')) {
-                    // 這是標題行
-                    if (currentActivity) {
-                        activitiesData.push(currentActivity);
-                    }
-                    currentActivity = {
-                        title: line,
-                        barcodes: []
-                    };
-                } else if (line && currentActivity) {
-                    // 這是條碼行
-                    currentActivity.barcodes.push(line);
+            document.title = '條碼圖片';
+            document.body.classList.add('result-page');
+            document.querySelector('.container').hidden = true;
+            const results = document.createElement('main');
+            results.id = 'barcodeResults';
+            try {
+                const fragment = document.createDocumentFragment();
+                for (const entry of entries) {
+                    fragment.appendChild(makeBarcodeImage(entry));
                 }
-            });
-            
-            if (currentActivity) {
-                activitiesData.push(currentActivity);
-            }
-
-            renderHome();
-        }
-
-        function renderHome() {
-            currentView = 'home';
-            let html = '';
-            
-            if (activitiesData.length === 0) {
-                html = '<div class="empty-state"><p>沒有找到有效的活動資料</p></div>';
-            } else {
-                activitiesData.forEach((activity, index) => {
-                    const usedCount = activity.barcodes.filter(barcode => usedBarcodes.has(barcode)).length;
-                    const totalCount = activity.barcodes.length;
-                    
-                    html += `
-                        <div class="activity-card" onclick="showActivity(${index})">
-                            <div class="activity-header">
-                                <div class="activity-title">${activity.title}</div>
-                                <div class="barcode-count">${totalCount} 個條碼 (已用: ${usedCount})</div>
-                                <button class="download-btn" onclick="downloadActivity(${index}, event)">
-                                    下載全部
-                                </button>
-                            </div>
-                        </div>
-                    `;
-                });
-            }
-            
-            content.innerHTML = html;
-        }
-
-        function showActivity(index) {
-            currentView = 'activity';
-            const activity = activitiesData[index];
-            
-            let html = `
-                <button class="back-btn" onclick="renderHome()">← 返回首頁</button>
-                <div class="activity-card">
-                    <div class="activity-header">
-                        <div class="activity-title">${activity.title}</div>
-                        <div class="barcode-count">${activity.barcodes.length} 個條碼</div>
-                        <button class="download-btn" onclick="downloadActivity(${index}, event)">
-                            下載全部
-                        </button>
-                    </div>
-                    <div class="barcodes-container show">
-            `;
-            
-            activity.barcodes.forEach((barcode, i) => {
-                const isUsed = usedBarcodes.has(barcode);
-                html += `
-                    <div class="barcode-item ${isUsed ? 'used' : ''}" onclick="toggleBarcodeUsed('${barcode}')">
-                        <div class="barcode-number">第 ${i + 1} 張</div>
-                        <div class="barcode-text">${barcode}</div>
-                        <svg class="barcode-svg" id="barcode-${barcode}"></svg>
-                    </div>
-                `;
-            });
-            
-            html += `
-                    </div>
-                </div>
-            `;
-            
-            content.innerHTML = html;
-            
-            // 生成條碼
-            activity.barcodes.forEach(barcode => {
-                try {
-                    JsBarcode(`#barcode-${barcode}`, barcode, {
-                        format: "CODE128",
-                        width: 2,
-                        height: 80,
-                        displayValue: true,
-                        fontSize: 16,
-                        margin: 10
-                    });
-                } catch (e) {
-                    console.error('條碼生成失敗:', barcode, e);
-                }
-            });
-        }
-
-        function toggleBarcodeUsed(barcode) {
-            if (usedBarcodes.has(barcode)) {
-                usedBarcodes.delete(barcode);
-            } else {
-                usedBarcodes.add(barcode);
-            }
-            
-            // 重新渲染當前活動
-            const currentActivityIndex = activitiesData.findIndex(activity => 
-                activity.barcodes.includes(barcode)
-            );
-            if (currentActivityIndex !== -1) {
-                showActivity(currentActivityIndex);
+                results.appendChild(fragment);
+                document.body.appendChild(results);
+            } catch (error) {
+                console.error('條碼產生失敗', error);
+                alert('條碼產生失敗，請返回檢查資料或重新整理。');
+                const url = new URL(location.href);
+                url.searchParams.delete('view');
+                location.replace(url.href);
             }
         }
 
-        function downloadActivity(index, event) {
-            event.stopPropagation();
-            
-            const activity = activitiesData[index];
-            const zip = new Promise((resolve) => {
-                // 這裡我們直接下載每個條碼圖片
-                activity.barcodes.forEach((barcode, i) => {
-                    setTimeout(() => {
-                        downloadBarcodeImage(activity.title, barcode, i + 1);
-                    }, i * 500); // 間隔下載避免瀏覽器限制
-                });
+        if (new URLSearchParams(location.search).get('view') === 'barcodes') {
+            showResults();
+        } else {
+            // Restore the last input when navigating back from the image page.
+            try { textInput.value = sessionStorage.getItem(STORAGE_KEY) || ''; } catch (error) {}
+            uploadArea.addEventListener('dragover', event => {
+                event.preventDefault();
+                uploadArea.style.borderColor = '#00C851';
             });
-        }
-
-        function downloadBarcodeImage(title, barcode, number) {
-            // 創建臨時 canvas
-            const canvas = document.createElement('canvas');
-            const ctx = canvas.getContext('2d');
-            
-            // 設定 canvas 大小
-            canvas.width = 400;
-            canvas.height = 220;
-            
-            // 背景色
-            ctx.fillStyle = 'white';
-            ctx.fillRect(0, 0, canvas.width, canvas.height);
-            
-            // 標題
-            ctx.fillStyle = 'black';
-            ctx.font = '16px Arial';
-            ctx.textAlign = 'center';
-            ctx.fillText(title, canvas.width / 2, 30);
-            
-            // 條碼編號
-            ctx.fillStyle = '#666';
-            ctx.font = '12px Arial';
-            ctx.fillText(`第 ${number} 張`, canvas.width / 2, 50);
-            
-            // 生成條碼到臨時 SVG
-            const tempSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-            
-            JsBarcode(tempSvg, barcode, {
-                format: "CODE128",
-                width: 2,
-                height: 80,
-                displayValue: true,
-                fontSize: 14,
-                margin: 10
+            uploadArea.addEventListener('dragleave', () => {
+                uploadArea.style.borderColor = '#ccc';
             });
-            
-            // 將 SVG 轉換為圖片
-            const svgData = new XMLSerializer().serializeToString(tempSvg);
-            const img = new Image();
-            
-            img.onload = function() {
-                // 在 canvas 上繪製條碼
-                ctx.drawImage(img, (canvas.width - img.width) / 2, 70);
-                
-                // 下載圖片
-                const link = document.createElement('a');
-                link.download = `${title}_第${number}張_${barcode}.png`;
-                link.href = canvas.toDataURL();
-                link.click();
-            };
-            
-            img.src = 'data:image/svg+xml;base64,' + btoa(svgData);
+            uploadArea.addEventListener('drop', event => {
+                event.preventDefault();
+                uploadArea.style.borderColor = '#ccc';
+                const file = event.dataTransfer.files[0];
+                if (file) handleFile(file);
+            });
+            fileInput.addEventListener('change', event => {
+                const file = event.target.files[0];
+                if (file) handleFile(file);
+            });
         }
     </script>
 </body>
